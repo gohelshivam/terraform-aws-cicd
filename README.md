@@ -70,3 +70,5 @@ The scanner reports two documented exceptions. See [validation scope](docs/VALID
 ## Repository hygiene
 
 Keep the three `.terraform.lock.hcl` files, `.github/workflows`, examples and ignore files. Exclude local input files, backend files, environment files, plan files, Terraform working directories, state and credentials. Never upload a working directory as a new ZIP after deploying. Review the staged file list and diffs before any commit. Keep unredacted evidence private.
+
+[Deployment results and screenshots](docs/release-evidence/README.md)
