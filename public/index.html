@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shipcheck</title>
+  <link rel="icon" type="image/svg+xml" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/monitor.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="brand">
+        <img src="/mark.svg" width="32" height="32" alt="Shipcheck logo">
+        <h1>Shipcheck</h1>
+      </div>
+      <span id="env" class="badge">loading...</span>
+    </header>
+
+    <section class="card status-card">
+      <div>
+        <p class="label">Status</p>
+        <h2 id="state">Checking...</h2>
+      </div>
+      <button id="refresh" type="button">Refresh</button>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>API Response</h2>
+        <a href="/api/hello">/api/hello</a>
+      </div>
+      <pre id="api">Loading...</pre>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Health Check</h2>
+        <a href="/health">/health</a>
+      </div>
+      <pre id="health">Loading...</pre>
+    </section>
+  </main>
+</body>
+</html>

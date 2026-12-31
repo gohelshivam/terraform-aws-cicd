@@ -1,0 +1,14 @@
+output "region" { value = var.region }
+output "instance_id" { value = module.ec2.id }
+output "public_ip" { value = module.ec2.ip }
+output "url" { value = "http://${module.ec2.ip}/" }
+output "health_url" { value = "http://${module.ec2.ip}/health" }
+output "deployment_document" { value = aws_ssm_document.deploy.name }
+output "target_parameter" { value = aws_ssm_parameter.target.name }
+output "ecr_repository" { value = module.ecr.name }
+output "ecr_url" { value = module.ecr.url }
+output "vpc_id" { value = module.network.vpc_id }
+output "subnet_id" { value = module.network.subnet_id }
+output "security_group_id" { value = module.network.security_group_id }
+output "ami_id" { value = data.aws_ami.ubuntu.id }
+output "instance_profile" { value = data.aws_iam_instance_profile.lab.name }

@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  # release.yml calls these same tests for a main push or a manual release.
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      NPM_CONFIG_IGNORE_SCRIPTS: "true"
+      NPM_CONFIG_AUDIT: "false"
+      NPM_CONFIG_FUND: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: npm test
+      - name: Check the deployment scripts and rollback
+        run: |
+          for script in ops/*.sh test/*.sh; do bash -n "$script"; done
+          bash test/deployment.sh
+          bash test/pipeline.sh
+      - name: Validate local and EC2 Compose files
+        run: |
+          docker compose config --quiet
+          docker compose -f ops/compose.ec2.yaml config --quiet
+      - name: Test the pull request container without AWS permissions
+        if: github.event_name == 'pull_request'
+        run: bash ops/check-image.sh

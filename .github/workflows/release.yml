@@ -1,0 +1,97 @@
+name: Shipcheck CI and CD
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'package*.json'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'compose.yaml'
+      - 'ops/**'
+      - 'test/**'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/release.yml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Build, verify and optionally deploy
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    concurrency:
+      group: shipcheck-main
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.LAB_REGION }}
+      TARGET_PARAMETER: ${{ vars.LAB_TARGET_PARAMETER }}
+      AWS_ROLE_ARN: ${{ vars.LAB_DEPLOY_ROLE_ARN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build and smoke-test the exact release image
+        run: bash ops/check-image.sh
+      - name: Show the main branch identity for first-time AWS setup
+        if: vars.LAB_DEPLOY_ENABLED != 'true'
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, urllib.request
+          url = os.environ['ACTIONS_ID_TOKEN_REQUEST_URL'] + '&audience=sts.amazonaws.com'
+          req = urllib.request.Request(url, headers={
+              'Authorization': 'Bearer ' + os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']
+          })
+          with urllib.request.urlopen(req, timeout=15) as response:
+              payload = json.load(response)['value'].split('.')[1]
+          subject = json.loads(base64.urlsafe_b64decode(payload + '==='))['sub']
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              print('### Checks passed. AWS deployment is OFF.\n\nUse this exact subject with lab.ps1 github. Keep LAB_DEPLOY_ENABLED off until you have checked the lab outputs.', file=summary)
+              print('\n`' + subject + '`', file=summary)
+          PY
+      - name: Prevent stale runs from replacing a newer release
+        if: vars.LAB_DEPLOY_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          test "$head_sha" = "$GITHUB_SHA" || { echo 'Run the current main commit.'; exit 1; }
+      - name: Exchange GitHub identity for temporary AWS credentials
+        if: vars.LAB_DEPLOY_ENABLED == 'true'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.LAB_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.LAB_REGION }}
+          role-session-name: shipcheck-${{ github.run_id }}
+          mask-aws-account-id: true
+          unset-current-credentials: true
+      - name: Discover current Terraform lab instance and repository
+        if: vars.LAB_DEPLOY_ENABLED == 'true'
+        run: bash ops/read-target.sh
+      - name: Push image to private ECR
+        if: vars.LAB_DEPLOY_ENABLED == 'true'
+        id: publish
+        run: bash ops/publish.sh
+      - name: Deploy with Compose and verify on EC2
+        if: vars.LAB_DEPLOY_ENABLED == 'true'
+        env:
+          DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          bash ops/send-command.sh
+          echo "Verified commit $GITHUB_SHA on EC2 using image $DIGEST." >> "$GITHUB_STEP_SUMMARY"

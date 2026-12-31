@@ -1,0 +1,101 @@
+name: Shipcheck Terraform
+on:
+  pull_request:
+    branches: [main]
+    paths: ['terraform/**', 'bootstrap/**', 'ops/**', '.github/workflows/infrastructure.yml']
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Create a plan or apply a previously reviewed plan
+        required: true
+        type: choice
+        options: [plan, apply]
+      approval:
+        description: For apply only, paste the exact approval code from the plan summary
+        required: false
+        type: string
+permissions:
+  contents: read
+env:
+  AWS_REGION: ${{ vars.LAB_REGION }}
+  TF_IN_AUTOMATION: "1"
+  TF_VERSION: "1.17.3"
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Format, validate, test mocked plans and scan
+        run: |
+          terraform fmt -check -recursive
+          for dir in bootstrap/state bootstrap/identity terraform; do
+            terraform -chdir="$dir" init -backend=false -lockfile=readonly
+            terraform -chdir="$dir" validate
+            if [[ -d "$dir/tests" ]]; then terraform -chdir="$dir" test; fi
+          done
+          bash ops/scan.sh
+          bash test/infrastructure.sh
+  plan:
+    needs: checks
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'plan'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.LAB_PLAN_ROLE_ARN }}
+          role-session-name: review-${{ github.run_id }}
+      - run: bash ops/infra.sh plan
+        env:
+          LAB_INPUTS: ${{ vars.LAB_INPUTS_JSON }}
+          STATE_BUCKET: ${{ vars.LAB_STATE_BUCKET }}
+          GH_TOKEN: ${{ github.token }}
+  apply:
+    needs: checks
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'apply' && inputs.approval != ''
+    runs-on: ubuntu-24.04
+    environment: terraform-apply
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.LAB_APPLY_ROLE_ARN }}
+          role-session-name: approved-${{ github.run_id }}
+      - run: bash ops/infra.sh apply
+        env:
+          LAB_INPUTS: ${{ vars.LAB_INPUTS_JSON }}
+          STATE_BUCKET: ${{ vars.LAB_STATE_BUCKET }}
+          GH_TOKEN: ${{ github.token }}
+          APPROVAL: ${{ inputs.approval }}

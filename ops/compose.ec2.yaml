@@ -1,0 +1,28 @@
+name: shipcheck
+services:
+  api:
+    image: ${IMAGE:-shipcheck:local}
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${HOST_PORT:-8080}:3000"
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      NODE_ENV: production
+      PORT: "3000"
+    networks:
+      - backend
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 96
+    mem_limit: 256m
+    stop_grace_period: 12s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+networks:
+  backend:
+    driver: bridge
