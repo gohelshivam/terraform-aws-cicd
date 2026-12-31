@@ -76,6 +76,7 @@ resource "aws_iam_role_policy" "deploy" {
 }
 locals {
   reads = [
+    { Effect = "Allow", Action = "ssm:DescribeParameters", Resource = "*", Condition = { StringEquals = { "aws:RequestedRegion" = local.region } } },
     { Effect = "Allow", Action = "ssm:DescribeDocumentPermission", Resource = local.doc },
     { Effect = "Allow", Action = "s3:ListBucket", Resource = local.bucket },
     { Effect = "Allow", Action = "s3:GetObject", Resource = local.state },
